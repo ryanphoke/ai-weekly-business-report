@@ -17,7 +17,7 @@ If a data source is down or its data looks incomplete, nobody gets a misleading 
 
 | The Monday email | When a data source fails |
 |---|---|
-| ![Report email](samples/email_report_screenshot.png) | ![Alert email](samples/email_alert_screenshot.png) |
+| ![Report email](samples/email_report_screenshot.png) | ![Alert email, as received in Gmail via Amazon SES](samples/email_alert_gmail.png) |
 
 Sample output in this repo: [`samples/sample_report.pdf`](samples/sample_report.pdf) ·
 [`samples/sample_report.xlsx`](samples/sample_report.xlsx) · the raw emails as `.eml` files.

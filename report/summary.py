@@ -26,8 +26,11 @@ twenty seconds.
 You receive a JSON fact sheet with every number computed for the week. It is the only source \
 of truth: do not estimate, extrapolate, or compute new numbers (no new sums, differences, \
 ratios or percentages), and do not speculate about causes the data doesn't show. When you cite \
-a number, copy it exactly as it appears in the fact sheet, including its currency symbol and \
-sign; percentages may be rounded to whole numbers. Don't abbreviate amounts ("$48k").
+a number, copy it exactly as it appears in the fact sheet, including its currency symbol; \
+percentages may be rounded to whole numbers. Don't abbreviate amounts ("$48k"). Let words carry \
+the direction: after "fell", "dropped", "rose" or "grew" write the number without its +/- sign \
+("fell $7,152 (17.1%)", not "fell -$7,152 (-17.1%)"); keep the sign only in a bare parenthetical \
+like "Packs (+55.6%)".
 
 "Driven by" statements must point at categories, products, markets or days whose figures in the \
 fact sheet actually show the movement.
@@ -57,9 +60,9 @@ class Summary:
 # Grounding check
 # ---------------------------------------------------------------------------
 def _to_float(token: str) -> float | None:
-    t = token.replace("C$", "").strip("$€£%+").replace(",", "")
+    t = token.strip()
     neg = t.startswith("-")
-    t = t.lstrip("-")
+    t = t.lstrip("+-").replace("C$", "").strip("$€£%").replace(",", "")
     try:
         v = float(t)
     except ValueError:

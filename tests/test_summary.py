@@ -55,6 +55,15 @@ def test_grounding_rejects_invented_numbers(metrics):
     assert ungrounded_numbers("Revenue was $123,456,789 and grew 987.6%.", facts) == ["$123,456,789", "987.6%"]
 
 
+def test_grounding_parses_negative_money(metrics):
+    facts = {"category_change": "-$7,152"}
+    # sign may be dropped when the wording carries direction ("fell $7,152")
+    assert ungrounded_numbers("Apparel fell $7,152.", facts) == []
+    assert ungrounded_numbers("Apparel fell -$7,152.", facts) == []
+    # and a negative amount that isn't in the facts is caught, not skipped
+    assert ungrounded_numbers("Apparel fell -$9,999.", facts) == ["-$9,999"]
+
+
 def test_ai_summary_used_when_grounded(metrics):
     client = FakeClient([_grounded_text(metrics)])
     s = generate_summary(metrics, "claude-opus-5-5", client=client)
