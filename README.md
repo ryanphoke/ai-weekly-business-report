@@ -266,3 +266,7 @@ samples/             example PDF, Excel, emails, screenshots
 
 Python · pandas · matplotlib · ReportLab · openpyxl · Claude API (`anthropic` SDK) ·
 Frankfurter API (ECB rates) · Amazon SES · AWS Lambda + EventBridge Scheduler (SAM) · GitHub Actions
+
+## License
+
+[MIT](LICENSE)
