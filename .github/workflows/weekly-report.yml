@@ -1,0 +1,74 @@
+name: Weekly business report
+
+on:
+  schedule:
+    - cron: "0 12 * * 1"        # Mondays 12:00 UTC (7:00 New York / 8:00 during DST)
+  workflow_dispatch:
+    inputs:
+      week_ending:
+        description: "Sunday that ends the report week (YYYY-MM-DD). Blank = last full week."
+        required: false
+      send:
+        description: "Send the email via SES"
+        type: boolean
+        default: true
+      simulate_failure:
+        description: "Demo the alert path"
+        type: choice
+        options: ["", "fx", "db", "stale"]
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write              # for keyless AWS auth via OIDC
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      REPORT_FROM_EMAIL: ${{ vars.REPORT_FROM_EMAIL }}
+      REPORT_TO_EMAILS: ${{ vars.REPORT_TO_EMAILS }}
+      ALERT_TO_EMAILS: ${{ vars.ALERT_TO_EMAILS }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Run tests
+        run: pip install pytest && pytest -q
+
+      # Demo only: stands in for the store's live database by generating fresh fake data
+      # through yesterday. In a real deployment, point SALES_DB_PATH (or the loader) at the real source.
+      - name: Generate sample store data
+        run: python scripts/generate_sample_data.py
+
+      - name: Configure AWS credentials
+        if: github.event_name == 'schedule' || inputs.send
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Build and send report
+        run: |
+          ARGS=""
+          if [ -n "${{ inputs.week_ending }}" ]; then ARGS="$ARGS --week-ending ${{ inputs.week_ending }}"; fi
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.send }}" = "true" ]; then ARGS="$ARGS --send"; fi
+          if [ -n "${{ inputs.simulate_failure }}" ]; then ARGS="$ARGS --simulate-failure ${{ inputs.simulate_failure }}"; fi
+          python -m report.main $ARGS
+
+      - name: Keep the report files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-report-${{ github.run_id }}
+          path: output/
+          retention-days: 30

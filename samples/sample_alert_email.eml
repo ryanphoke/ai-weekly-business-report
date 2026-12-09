@@ -1,0 +1,66 @@
+Subject: [ALERT] Weekly report NOT sent: exchange-rate API failed (Nov 30 -
+ Dec 06, 2026)
+From: reports@northwind-outdoor.example
+To: ops@northwind-outdoor.example
+Date: Tue, 08 Dec 2026 19:01:46 -0500
+X-Priority: 1
+MIME-Version: 1.0
+Content-Type: multipart/alternative;
+ boundary="===============0226863664208434611=="
+
+--===============0226863664208434611==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+
+The weekly business report for Northwind Outdoor Co. (Nov 30 - Dec 06, 2026) =
+was not generated.
+
+Failed data source: exchange-rate API
+Reason: could not connect
+Detail: http://127.0.0.1:9/unreachable/2026-11-18..2026-12-06
+Run ID: 20261208-190144-457446
+Time: 2026-12-08 19:01:46
+
+No report was sent, so nobody receives numbers built on missing or partial da=
+ta.
+Fix the source and re-run the job (see the README's 'Re-running a week' secti=
+on).
+
+--===============0226863664208434611==
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+<!DOCTYPE html><html><head><meta charset=3D"utf-8"><title>Weekly report alert=
+</title></head><body style=3D"margin:0;padding:24px;background:#f4f4f4;font-f=
+amily:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;">
+<table role=3D"presentation" width=3D"600" cellpadding=3D"0" cellspacing=3D"0=
+" style=3D"max-width:600px;background:#ffffff;border-radius:8px;border-top:4p=
+x solid #dc3c3d;">
+<tr><td style=3D"padding:22px 26px;">
+  <div style=3D"font-size:12px;font-weight:700;color:#c22f30;text-transform:u=
+ppercase;letter-spacing:.3px">=E2=9A=A0 Report not sent</div>
+  <div style=3D"font-size:20px;font-weight:700;color:#191919;margin:6px 0 12p=
+x">Northwind Outdoor Co.: weekly report for Nov 30 - Dec 06, 2026 was held ba=
+ck</div>
+  <table role=3D"presentation" cellpadding=3D"0" cellspacing=3D"0" style=3D"f=
+ont-size:14px;color:#191919;line-height:1.6">
+    <tr><td style=3D"color:#666666;padding-right:14px;white-space:nowrap">Dat=
+a source</td><td><b>exchange-rate API</b></td></tr>
+    <tr><td style=3D"color:#666666;padding-right:14px">Reason</td><td>could n=
+ot connect</td></tr>
+    <tr><td style=3D"color:#666666;padding-right:14px">Detail</td><td style=
+=3D"font-family:Consolas,monospace;font-size:12px;word-break:break-all">http:=
+//127.0.0.1:9/unreachable/2026-11-18..2026-12-06</td></tr>
+    <tr><td style=3D"color:#666666;padding-right:14px">Run ID</td><td style=
+=3D"font-family:Consolas,monospace;font-size:12px">20261208-190144-457446</td=
+></tr>
+    <tr><td style=3D"color:#666666;padding-right:14px">Time</td><td>2026-12-0=
+8 19:01:46</td></tr>
+  </table>
+  <p style=3D"font-size:14px;color:#191919;line-height:1.5;margin:16px 0 0">N=
+o report was sent, so nobody receives numbers built on
+  missing or partial data. Fix the source and re-run the job.</p>
+</td></tr></table></body></html>
+
+--===============0226863664208434611==--

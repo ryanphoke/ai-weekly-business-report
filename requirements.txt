@@ -1,0 +1,8 @@
+pandas>=2.2
+matplotlib>=3.9
+openpyxl>=3.1
+reportlab>=4.2
+anthropic>=2.18
+boto3>=1.35
+requests>=2.32
+python-dotenv>=1.0

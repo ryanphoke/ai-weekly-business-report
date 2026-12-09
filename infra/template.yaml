@@ -1,0 +1,86 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Automated weekly business report - Lambda + EventBridge Scheduler + SES
+
+Parameters:
+  ReportFromEmail:
+    Type: String
+    Description: SES-verified sender address
+  ReportToEmails:
+    Type: String
+    Description: Comma-separated recipients (must be SES-verified while the account is in the SES sandbox)
+  AlertToEmails:
+    Type: String
+    Default: ""
+    Description: Comma-separated alert recipients (defaults to ReportToEmails)
+  AnthropicKeyParam:
+    Type: String
+    Default: /weekly-report/anthropic-api-key
+    Description: SSM Parameter Store SecureString that holds the Claude API key
+  ScheduleTimezone:
+    Type: String
+    Default: America/New_York
+  DemoMode:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Regenerate the fake store database on each run so last week always has data
+
+Resources:
+  WeeklyReportFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      Architectures: [x86_64]
+      MemorySize: 1024
+      Timeout: 180
+      Environment:
+        Variables:
+          EMAIL_ENABLED: "true"
+          REPORT_FROM_EMAIL: !Ref ReportFromEmail
+          REPORT_TO_EMAILS: !Ref ReportToEmails
+          ALERT_TO_EMAILS: !Ref AlertToEmails
+          ANTHROPIC_API_KEY_SSM_PARAM: !Ref AnthropicKeyParam
+          REGENERATE_SAMPLE_DATA: !Ref DemoMode
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: [ses:SendEmail, ses:SendRawEmail]
+              Resource: "*"
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${AnthropicKeyParam}
+      Events:
+        EveryMondayMorning:
+          Type: ScheduleV2            # EventBridge Scheduler
+          Properties:
+            ScheduleExpression: cron(0 7 ? * MON *)
+            ScheduleExpressionTimezone: !Ref ScheduleTimezone
+            RetryPolicy:
+              MaximumRetryAttempts: 0  # a failed run already sent an alert; don't send duplicates
+    Metadata:
+      Dockerfile: Dockerfile
+      DockerContext: ..
+      DockerTag: python3.13-v1
+
+  # Last line of defense: if the function itself crashes (e.g. the alert email couldn't be sent),
+  # CloudWatch notices even though no email went out.
+  ReportErrorsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Weekly report Lambda raised an error
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref WeeklyReportFunction
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+
+Outputs:
+  FunctionName:
+    Value: !Ref WeeklyReportFunction
