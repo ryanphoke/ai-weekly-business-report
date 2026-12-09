@@ -196,5 +196,6 @@ def deliver(email: OutgoingEmail, *, enabled: bool, region: str, out_dir: Path, 
         Destination={"ToAddresses": to},
         Content={"Raw": {"Data": raw}},
     )
-    log.info("SES accepted message %s for %s", resp.get("MessageId"), to)
+    # recipient count only: logs may be public (e.g. GitHub Actions on a public repo)
+    log.info("SES accepted message %s for %d recipient(s)", resp.get("MessageId"), len(to))
     return f"sent via SES ({resp.get('MessageId')})"

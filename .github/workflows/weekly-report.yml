@@ -22,6 +22,10 @@ permissions:
   contents: read
   id-token: write              # for keyless AWS auth via OIDC
 
+concurrency:                   # never two runs at once (e.g. a manual run during the scheduled one)
+  group: weekly-report
+  cancel-in-progress: false
+
 jobs:
   report:
     runs-on: ubuntu-latest
@@ -58,17 +62,27 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Build and send report
+        env:                     # inputs go through env, never pasted into the script (avoids injection)
+          EVENT: ${{ github.event_name }}
+          WEEK_ENDING: ${{ inputs.week_ending }}
+          SEND: ${{ inputs.send }}
+          SIMULATE_FAILURE: ${{ inputs.simulate_failure }}
         run: |
-          ARGS=""
-          if [ -n "${{ inputs.week_ending }}" ]; then ARGS="$ARGS --week-ending ${{ inputs.week_ending }}"; fi
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.send }}" = "true" ]; then ARGS="$ARGS --send"; fi
-          if [ -n "${{ inputs.simulate_failure }}" ]; then ARGS="$ARGS --simulate-failure ${{ inputs.simulate_failure }}"; fi
-          python -m report.main $ARGS
+          ARGS=()
+          if [ -n "$WEEK_ENDING" ]; then ARGS+=(--week-ending "$WEEK_ENDING"); fi
+          if [ "$EVENT" = "schedule" ] || [ "$SEND" = "true" ]; then ARGS+=(--send); fi
+          if [ -n "$SIMULATE_FAILURE" ]; then ARGS+=(--simulate-failure "$SIMULATE_FAILURE"); fi
+          python -m report.main "${ARGS[@]}"
 
+      # Artifacts on a public repo can be downloaded by anyone signed in to GitHub,
+      # so keep the report files but leave out the saved emails (they carry the addresses).
       - name: Keep the report files
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: weekly-report-${{ github.run_id }}
-          path: output/
+          path: |
+            output/
+            !output/**/*.eml
+            !output/**/*_preview.html
           retention-days: 30
