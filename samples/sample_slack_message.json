@@ -1,0 +1,49 @@
+{
+  "text": "Northwind Outdoor Co. · Monthly report · November 2026: Revenue was $339,743 this month, up 2.4% vs. last month ($331,855); the biggest mover was Apparel ($21,457).",
+  "blocks": [
+    {
+      "type": "header",
+      "text": {
+        "type": "plain_text",
+        "text": "Northwind Outdoor Co. · Monthly report · November 2026"
+      }
+    },
+    {
+      "type": "section",
+      "text": {
+        "type": "mrkdwn",
+        "text": "*Revenue was $339,743 this month, up 2.4% vs. last month ($331,855); the biggest mover was Apparel ($21,457).*\n• Orders: 1,821 (+14.7%); average order value $186.57 (-10.7%); new customers 1,001.\n• Top product: Featherlight Down Jacket with $41,263 from 167 units.\n• Refund rate was 3.3% (-0.5 pts)."
+      }
+    },
+    {
+      "type": "section",
+      "fields": [
+        {
+          "type": "mrkdwn",
+          "text": "*Revenue*\n$339,743  (+2.4%)"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Orders*\n1,821  (+14.7%)"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Avg. order value*\n$186.57  (-10.7%)"
+        },
+        {
+          "type": "mrkdwn",
+          "text": "*Refund rate*\n3.3%  (-0.5 pts)"
+        }
+      ]
+    },
+    {
+      "type": "context",
+      "elements": [
+        {
+          "type": "mrkdwn",
+          "text": "Changes are vs. last month. Full report (PDF + Excel) sent by email: monthly_report_2026-11.pdf, monthly_report_2026-11.xlsx."
+        }
+      ]
+    }
+  ]
+}

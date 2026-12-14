@@ -2,16 +2,29 @@ name: Weekly business report
 
 on:
   schedule:
-    # Mondays 12:17 UTC (7:17 New York / 8:17 during DST). Off the hour on purpose: GitHub's
-    # scheduled runs are best-effort and top-of-the-hour slots are the likeliest to be delayed or dropped.
-    - cron: "17 12 * * 1"
+    # GitHub's scheduled runs are best-effort: a slot can start late or be dropped (it happened on
+    # Monday Dec 14, 2026). So each report has a primary slot and a backup slot. Both run the delivery
+    # guard, which skips the run if this period's report was already delivered.
+    # Off the hour on purpose: top-of-the-hour slots are the likeliest to be delayed or dropped.
+    - cron: "17 12 * * 1"   # weekly, Mondays 12:17 UTC (7:17 New York / 8:17 during DST)
+    - cron: "47 15 * * 1"   # weekly backup, 15:47 UTC
+    - cron: "23 12 1 * *"   # monthly, the 1st at 12:23 UTC
+    - cron: "53 15 1 * *"   # monthly backup, 15:53 UTC
   workflow_dispatch:
     inputs:
+      period:
+        description: "Report period (ignored when a week or month is given below)"
+        type: choice
+        options: ["week", "month"]
+        default: "week"
       week_ending:
         description: "Sunday that ends the report week (YYYY-MM-DD). Blank = last full week."
         required: false
+      month:
+        description: "Month to report on (YYYY-MM). Blank = last full month."
+        required: false
       send:
-        description: "Send the email via SES"
+        description: "Send the email via SES (and Slack, if configured)"
         type: boolean
         default: true
       simulate_failure:
@@ -22,6 +35,7 @@ on:
 
 permissions:
   contents: read
+  actions: read                # the delivery guard looks for this period's "delivered-..." artifact
   id-token: write              # for keyless AWS auth via OIDC
 
 concurrency:                   # never two runs at once (e.g. a manual run during the scheduled one)
@@ -34,6 +48,8 @@ jobs:
     timeout-minutes: 15
     env:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+      HEARTBEAT_URL: ${{ secrets.HEARTBEAT_URL }}
       REPORT_FROM_EMAIL: ${{ vars.REPORT_FROM_EMAIL }}
       REPORT_TO_EMAILS: ${{ vars.REPORT_TO_EMAILS }}
       ALERT_TO_EMAILS: ${{ vars.ALERT_TO_EMAILS }}
@@ -48,41 +64,95 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      - name: Which report, and was it already delivered?
+        id: plan
+        env:                     # inputs go through env, never pasted into the script (avoids injection)
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          PERIOD_INPUT: ${{ inputs.period }}
+          WEEK_ENDING: ${{ inputs.week_ending }}
+          MONTH: ${{ inputs.month }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$EVENT" = "schedule" ]; then
+            case "$SCHEDULE" in
+              *" 1 * *") PERIOD=month ;;
+              *)         PERIOD=week ;;
+            esac
+            python scripts/delivery_guard.py --period "$PERIOD" --check
+          else
+            python scripts/delivery_guard.py --period "${PERIOD_INPUT:-week}" \
+              --week-ending "$WEEK_ENDING" --month "$MONTH"
+          fi
+
+      - name: Already delivered
+        if: steps.plan.outputs.already_delivered == 'true'
+        env:
+          LABEL: ${{ steps.plan.outputs.label }}
+        run: echo "::notice::The report for $LABEL was already delivered by an earlier run. Nothing to do."
+
       - name: Run tests
+        if: steps.plan.outputs.already_delivered != 'true'
         run: pip install pytest && pytest -q
 
       # Demo only: stands in for the store's live database by generating fresh fake data
-      # through yesterday. In a real deployment, point SALES_DB_PATH (or the loader) at the real source.
+      # through yesterday. In a real deployment, point SALES_DB_PATH (or SALES_SOURCE) at the real source.
       - name: Generate sample store data
+        if: steps.plan.outputs.already_delivered != 'true'
         run: python scripts/generate_sample_data.py
 
       - name: Configure AWS credentials
-        if: github.event_name == 'schedule' || inputs.send
+        if: steps.plan.outputs.already_delivered != 'true' && (github.event_name == 'schedule' || inputs.send)
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Build and send report
-        env:                     # inputs go through env, never pasted into the script (avoids injection)
+        if: steps.plan.outputs.already_delivered != 'true'
+        env:
           EVENT: ${{ github.event_name }}
+          PERIOD: ${{ steps.plan.outputs.period }}
           WEEK_ENDING: ${{ inputs.week_ending }}
+          MONTH: ${{ inputs.month }}
           SEND: ${{ inputs.send }}
           SIMULATE_FAILURE: ${{ inputs.simulate_failure }}
         run: |
-          ARGS=()
+          ARGS=(--period "$PERIOD")
           if [ -n "$WEEK_ENDING" ]; then ARGS+=(--week-ending "$WEEK_ENDING"); fi
+          if [ -n "$MONTH" ]; then ARGS+=(--month "$MONTH"); fi
           if [ "$EVENT" = "schedule" ] || [ "$SEND" = "true" ]; then ARGS+=(--send); fi
           if [ -n "$SIMULATE_FAILURE" ]; then ARGS+=(--simulate-failure "$SIMULATE_FAILURE"); fi
           python -m report.main "${ARGS[@]}"
 
+      # After a real send, leave a marker the delivery guard can find, so the backup slot
+      # (and any re-run of the schedule) doesn't email the same report twice.
+      - name: Mark this period as delivered
+        id: marker
+        if: success() && steps.plan.outputs.already_delivered != 'true'
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          r = json.load(open("output/last_run.json"))
+          sent = r["ok"] and r["email"].startswith("sent")
+          print(f"name=delivered-{r['period_slug']}" if sent else "name=")
+          PY
+
+      - name: Upload the delivery marker
+        if: steps.marker.outputs.name != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.marker.outputs.name }}
+          path: output/last_run.json
+          retention-days: 90
+
       # Artifacts on a public repo can be downloaded by anyone signed in to GitHub,
       # so keep the report files but leave out the saved emails (they carry the addresses).
       - name: Keep the report files
-        if: always()
+        if: always() && steps.plan.outputs.already_delivered != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: weekly-report-${{ github.run_id }}
+          name: report-${{ github.run_id }}
           path: |
             output/
             !output/**/*.eml

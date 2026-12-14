@@ -51,14 +51,15 @@ def _write_table(ws, df: pd.DataFrame, start_row: int = 1, formats: dict[str, st
 def build_excel(m: WeeklyMetrics, summary: Summary, charts: dict[str, Path], lines: pd.DataFrame,
                 path: Path) -> Path:
     money, money0 = _money_formats(m.currency)
+    p = m.period
     wb = Workbook()
 
     # --- Overview -----------------------------------------------------------
     ws = wb.active
     ws.title = "Overview"
-    ws["A1"] = f"{m.store_name} · Weekly Business Report"
+    ws["A1"] = f"{m.store_name} · {p.cadence} Business Report"
     ws["A1"].font = TITLE_FONT
-    ws["A2"] = f"Week of {m.period.label} (vs. {m.period.prev_start:%b %d} - {m.period.prev_end:%b %d}); amounts in {m.currency}"
+    ws["A2"] = f"{p.heading} (vs. {p.prev_label}); amounts in {m.currency}"
     ws["A2"].font = MUTED
     ws["A4"] = "AI summary" if summary.source == "ai" else "Automated summary"
     ws["A4"].font = Font(bold=True, color="257DE0")
@@ -78,7 +79,7 @@ def build_excel(m: WeeklyMetrics, summary: Summary, charts: dict[str, Path], lin
         r += 1
 
     r += 1
-    for j, h in enumerate(["Metric", "This week", "Last week", "Change"], start=1):
+    for j, h in enumerate(["Metric", p.this_col, p.last_col, "Change"], start=1):
         c = ws.cell(row=r, column=j, value=h)
         c.fill, c.font = HEADER_FILL, HEADER_FONT
     for k in m.kpis.values():
@@ -113,35 +114,35 @@ def build_excel(m: WeeklyMetrics, summary: Summary, charts: dict[str, Path], lin
     daily = m.daily.copy()
     daily["date"] = pd.to_datetime(daily["date"])
     daily = daily.rename(columns={"date": "Date", "weekday": "Day", "revenue": "Revenue",
-                                  "prev_revenue": "Same day last week", "orders": "Orders",
-                                  "prev_orders": "Orders last week"})
+                                  "prev_revenue": f"Same day last {p.noun}", "orders": "Orders",
+                                  "prev_orders": f"Orders last {p.noun}"})
     ws = wb.create_sheet("Daily")
-    _write_table(ws, daily, formats={"Date": "yyyy-mm-dd", "Revenue": money, "Same day last week": money})
+    _write_table(ws, daily, formats={"Date": "yyyy-mm-dd", "Revenue": money, f"Same day last {p.noun}": money})
 
     tp = m.top_products.copy()
     tp["change_pct"] = tp["change_pct"].astype(float) / 100
     tp = tp.rename(columns={"product": "Product", "category": "Category", "units": "Units",
-                            "revenue": "Revenue", "prev_revenue": "Last week", "change_pct": "Change"})
+                            "revenue": "Revenue", "prev_revenue": p.last_col, "change_pct": "Change"})
     ws = wb.create_sheet("Top Products")
-    _write_table(ws, tp, formats={"Revenue": money, "Last week": money, "Change": PCT})
+    _write_table(ws, tp, formats={"Revenue": money, p.last_col: money, "Change": PCT})
 
     cats = m.categories.copy()
     cats["change_pct"] = cats["change_pct"].astype(float) / 100
     cats["share"] = cats["share"] / 100
-    cats = cats.rename(columns={"category": "Category", "revenue": "Revenue", "prev_revenue": "Last week",
+    cats = cats.rename(columns={"category": "Category", "revenue": "Revenue", "prev_revenue": p.last_col,
                                 "change": "Change", "change_pct": "Change %", "share": "Share"})
     ws = wb.create_sheet("Categories")
-    _write_table(ws, cats, formats={"Revenue": money, "Last week": money, "Change": money, "Change %": PCT,
+    _write_table(ws, cats, formats={"Revenue": money, p.last_col: money, "Change": money, "Change %": PCT,
                                     "Share": "0.0%"})
 
     mk = m.markets.copy()
     mk["change_pct"] = mk["change_pct"].astype(float) / 100
     mk["share"] = mk["share"] / 100
     mk = mk.rename(columns={"country": "Country", "currency": "Paid in", "orders": "Orders",
-                            "revenue": f"Revenue ({m.currency})", "prev_revenue": "Last week",
+                            "revenue": f"Revenue ({m.currency})", "prev_revenue": p.last_col,
                             "change_pct": "Change", "share": "Share"})
     ws = wb.create_sheet("Markets")
-    _write_table(ws, mk, formats={f"Revenue ({m.currency})": money, "Last week": money, "Change": PCT,
+    _write_table(ws, mk, formats={f"Revenue ({m.currency})": money, p.last_col: money, "Change": PCT,
                                   "Share": "0.0%"})
 
     ws = wb.create_sheet("FX Rates")

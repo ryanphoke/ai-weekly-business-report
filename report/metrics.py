@@ -1,4 +1,4 @@
-"""Turn raw order lines into the numbers a weekly business review needs.
+"""Turn raw order lines into the numbers a weekly (or monthly) business review needs.
 
 Definitions (kept explicit so the AI summary, the PDF and the spreadsheet all agree):
   * Revenue      = sum of line totals of *completed* orders, converted to the report currency.
@@ -7,8 +7,8 @@ Definitions (kept explicit so the AI summary, the PDF and the spreadsheet all ag
   * AOV          = revenue / orders.
   * Units        = items sold on completed orders.
   * Customers    = distinct customers with a completed order.
-  * New customers= customers whose first-ever order (account creation) was in the week.
-  * Refund rate  = refunded orders / all orders placed in the week.
+  * New customers= customers whose first-ever order (account creation) was in the period.
+  * Refund rate  = refunded orders / all orders placed in the period.
 """
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ class WeeklyMetrics:
     top_products: pd.DataFrame     # product, category, units, revenue, prev_revenue, change_pct
     categories: pd.DataFrame       # category, revenue, prev_revenue, change, change_pct, share
     markets: pd.DataFrame          # country, currency, orders, revenue, prev_revenue, change_pct, share
-    fx_rates: dict[str, float]     # average rate during the report week (units per 1 base)
+    fx_rates: dict[str, float]     # average rate during the report period (units per 1 base)
     notes: list[str] = field(default_factory=list)
 
 
@@ -106,9 +106,10 @@ def compute_metrics(lines: pd.DataFrame, fx: pd.DataFrame, period: ReportPeriod,
     done_cur = cur[cur["status"] == "completed"]
     done_prev = prev[prev["status"] == "completed"]
 
-    # Daily revenue, aligned Mon..Sun so this week and last week sit side by side.
+    # Daily revenue, aligned day-for-day (Mon..Sun, or 1st..31st) so the two periods sit side by side.
+    # When last month was shorter, its missing days count as zero (done_prev holds no rows past prev_end).
     def by_day(df: pd.DataFrame, start: date) -> pd.DataFrame:
-        days = pd.date_range(start, periods=7, freq="D").date
+        days = pd.date_range(start, periods=len(period.days), freq="D").date
         g = df.groupby("order_date").agg(revenue=("revenue", "sum"), orders=("order_id", "nunique"))
         return g.reindex(days, fill_value=0)
 
@@ -150,8 +151,8 @@ def compute_metrics(lines: pd.DataFrame, fx: pd.DataFrame, period: ReportPeriod,
     markets = markets.sort_values("revenue", ascending=False).reset_index(drop=True)
     markets[["revenue", "prev_revenue"]] = markets[["revenue", "prev_revenue"]].round(2)
 
-    week_days = [d for d in fx.index if period.start <= d <= period.end]
-    fx_rates = {c: round(float(fx.loc[week_days, c].mean()), 4) for c in fx.columns} if len(fx.columns) else {}
+    period_days = [d for d in fx.index if period.start <= d <= period.end]
+    fx_rates = {c: round(float(fx.loc[period_days, c].mean()), 4) for c in fx.columns} if len(fx.columns) else {}
 
     return WeeklyMetrics(store_name, currency, period, kpis, daily, top_products, categories, markets, fx_rates)
 
@@ -192,11 +193,11 @@ def fmt_pct(v: float | None) -> str:
 
 def metrics_to_facts(m: WeeklyMetrics) -> dict[str, Any]:
     """A compact, JSON-serializable fact sheet: the *only* numbers the AI summary may use."""
-    cur = m.currency
+    cur, n = m.currency, m.period.noun  # keys read "this_week" / "this_month" so the wording matches the data
     facts: dict[str, Any] = {
         "store": m.store_name,
-        "report_week": m.period.label,
-        "comparison_week": f"{m.period.prev_start:%b %d} - {m.period.prev_end:%b %d, %Y}",
+        f"report_{n}": m.period.label,
+        f"comparison_{n}": m.period.prev_label,
         "currency": cur,
         "kpis": {},
         "daily_revenue": [],
@@ -208,8 +209,8 @@ def metrics_to_facts(m: WeeklyMetrics) -> dict[str, Any]:
     for k in m.kpis.values():
         facts["kpis"][k.key] = {
             "label": k.label,
-            "this_week": fmt_value(k, cur),
-            "last_week": fmt_value(k, cur, "previous"),
+            f"this_{n}": fmt_value(k, cur),
+            f"last_{n}": fmt_value(k, cur, "previous"),
             "change": fmt_change(k),
         }
     best = m.daily.loc[m.daily["revenue"].idxmax()]
@@ -217,14 +218,14 @@ def metrics_to_facts(m: WeeklyMetrics) -> dict[str, Any]:
     for _, r in m.daily.iterrows():
         facts["daily_revenue"].append({"day": f"{pd.Timestamp(r['date']):%a %b %d}",
                                        "revenue": fmt_money(r["revenue"], cur),
-                                       "same_day_last_week": fmt_money(r["prev_revenue"], cur)})
+                                       f"same_day_last_{n}": fmt_money(r["prev_revenue"], cur)})
     for i, r in m.top_products.iterrows():
         facts["top_products"].append({"rank": i + 1, "product": r["product"], "category": r["category"],
                                       "units": int(r["units"]), "revenue": fmt_money(r["revenue"], cur),
-                                      "change_vs_last_week": fmt_pct(r["change_pct"])})
+                                      f"change_vs_last_{n}": fmt_pct(r["change_pct"])})
     for _, r in m.categories.iterrows():
         facts["categories"].append({"category": r["category"], "revenue": fmt_money(r["revenue"], cur),
-                                    "last_week": fmt_money(r["prev_revenue"], cur),
+                                    f"last_{n}": fmt_money(r["prev_revenue"], cur),
                                     "change": fmt_money(r["change"], cur), "change_pct": fmt_pct(r["change_pct"]),
                                     "share_of_revenue": f"{r['share']:.1f}%"})
     for _, r in m.markets.iterrows():

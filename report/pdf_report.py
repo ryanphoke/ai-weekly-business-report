@@ -55,23 +55,23 @@ def _esc(s: str) -> str:
     return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def _delta_markup(kpi: Kpi) -> str:
+def _delta_markup(kpi: Kpi, vs: str = "vs last wk") -> str:
     """Arrow + signed change + 'vs last week' -- direction is never shown by color alone."""
     change = kpi.change_pts if kpi.fmt == "pct" else kpi.change_pct
     if change is None or abs(change) < 0.05:
-        return f'<font color="#666666">● {fmt_change(kpi)} vs last wk</font>'
+        return f'<font color="#666666">● {fmt_change(kpi)} {vs}</font>'
     up = change > 0
     good = up == kpi.higher_is_better
     color = "#006c10" if good else "#c22f30"
-    return f'<font color="{color}">{"▲" if up else "▼"} {fmt_change(kpi)}</font> <font color="#666666">vs last wk</font>'
+    return f'<font color="{color}">{"▲" if up else "▼"} {fmt_change(kpi)}</font> <font color="#666666">{vs}</font>'
 
 
-def _kpi_tile(kpi: Kpi, currency: str) -> list:
+def _kpi_tile(kpi: Kpi, currency: str, period) -> list:
     return [
         Paragraph(_esc(kpi.label).upper(), S["kpi_label"]),
         Paragraph(fmt_value(kpi, currency), S["kpi_value"]),
-        Paragraph(_delta_markup(kpi), S["kpi_delta"]),
-        Paragraph(f"Last week: {fmt_value(kpi, currency, 'previous')}", S["small"]),
+        Paragraph(_delta_markup(kpi, period.vs_last_short), S["kpi_delta"]),
+        Paragraph(f"{period.last_col}: {fmt_value(kpi, currency, 'previous')}", S["small"]),
     ]
 
 
@@ -118,20 +118,20 @@ def _scaled_image(path: Path, width: float) -> Image:
 
 
 def build_pdf(m: WeeklyMetrics, summary: Summary, charts: dict[str, Path], path: Path,
-              generated_at: datetime | None = None) -> Path:
+              generated_at: datetime | None = None, flags: list[str] | None = None) -> Path:
     generated_at = generated_at or datetime.now()
-    cur = m.currency
+    cur, p = m.currency, m.period
     doc = SimpleDocTemplate(str(path), pagesize=LETTER, leftMargin=0.6 * inch, rightMargin=0.6 * inch,
                             topMargin=0.5 * inch, bottomMargin=0.6 * inch,
-                            title=f"{m.store_name} - Weekly Business Report - {m.period.label}",
+                            title=f"{m.store_name} - {p.cadence} Business Report - {p.label}",
                             author=m.store_name)
     W = doc.width
     story: list = []
 
     # Header band
-    header = Table([[Paragraph(f"{_esc(m.store_name)} · Weekly Business Report", S["h1"])],
-                    [Paragraph(f"Week of {m.period.label} &nbsp;·&nbsp; compared with "
-                               f"{m.period.prev_start:%b %d} - {m.period.prev_end:%b %d} &nbsp;·&nbsp; "
+    header = Table([[Paragraph(f"{_esc(m.store_name)} · {p.cadence} Business Report", S["h1"])],
+                    [Paragraph(f"{p.heading} &nbsp;·&nbsp; compared with "
+                               f"{p.prev_label} &nbsp;·&nbsp; "
                                f"all amounts in {cur}", S["h1sub"])]],
                    colWidths=[W])
     header.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), HEADER_BG),
@@ -139,6 +139,18 @@ def build_pdf(m: WeeklyMetrics, summary: Summary, charts: dict[str, Path], path:
                                 ("TOPPADDING", (0, 0), (0, 0), 12),
                                 ("BOTTOMPADDING", (0, -1), (-1, -1), 12)]))
     story += [header, Spacer(1, 12)]
+
+    # Threshold callout ("heads up"): the report still goes out, with the crossed rules on top.
+    if flags:
+        rows = [[Paragraph('<font color="#c22f30">HEADS UP · ALERT THRESHOLDS CROSSED</font>', S["tag"])]]
+        rows += [[Paragraph(_esc(f), S["bullet"], bulletText="•")] for f in flags]
+        callout = Table(rows, colWidths=[W])
+        callout.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fdf3f3")),
+                                     ("LINEBEFORE", (0, 0), (0, -1), 3, colors.HexColor("#dc3c3d")),
+                                     ("LEFTPADDING", (0, 0), (-1, -1), 12),
+                                     ("TOPPADDING", (0, 0), (0, 0), 8),
+                                     ("BOTTOMPADDING", (0, -1), (-1, -1), 8)]))
+        story += [callout, Spacer(1, 10)]
 
     # Summary panel
     tag = ("AI SUMMARY · written by Claude from the numbers in this report; every figure is checked against them"
@@ -158,7 +170,7 @@ def build_pdf(m: WeeklyMetrics, summary: Summary, charts: dict[str, Path], path:
 
     # KPI tiles
     k = m.kpis
-    tiles = [_kpi_tile(k[key], cur) for key in ("revenue", "orders", "aov", "units",
+    tiles = [_kpi_tile(k[key], cur, p) for key in ("revenue", "orders", "aov", "units",
                                                 "customers", "new_customers", "refund_rate")]
     best = m.daily.loc[m.daily["revenue"].idxmax()]
     tiles.append([Paragraph("BEST DAY", S["kpi_label"]),
@@ -183,7 +195,7 @@ def build_pdf(m: WeeklyMetrics, summary: Summary, charts: dict[str, Path], path:
     rows = [[str(i + 1), Paragraph(_esc(r["product"]), S["cell"]), r["category"], f"{int(r['units']):,}",
              fmt_money(r["revenue"], cur), fmt_money(r["prev_revenue"], cur), fmt_pct(r["change_pct"])]
             for i, r in m.top_products.iterrows()]
-    story.append(_data_table(["#", "Product", "Category", "Units", "Revenue", "Last week", "Change"], rows,
+    story.append(_data_table(["#", "Product", "Category", "Units", "Revenue", p.last_col, "Change"], rows,
                              [0.3 * inch, 2.35 * inch, 1.05 * inch, 0.6 * inch, 0.95 * inch, 0.95 * inch,
                               W - 6.2 * inch], {3, 4, 5, 6}))
 
@@ -191,7 +203,7 @@ def build_pdf(m: WeeklyMetrics, summary: Summary, charts: dict[str, Path], path:
     rows = [[r["category"], fmt_money(r["revenue"], cur), fmt_money(r["prev_revenue"], cur),
              fmt_money(r["change"], cur), fmt_pct(r["change_pct"]), f"{r['share']:.1f}%"]
             for _, r in m.categories.iterrows()]
-    cat_block.append(_data_table(["Category", "Revenue", "Last week", "Change", "Change %", "Share"], rows,
+    cat_block.append(_data_table(["Category", "Revenue", p.last_col, "Change", "Change %", "Share"], rows,
                                  [1.6 * inch] + [(W - 1.6 * inch) / 5] * 5, {1, 2, 3, 4, 5}))
     story += [Spacer(1, 4), KeepTogether(cat_block)]
 
@@ -199,15 +211,15 @@ def build_pdf(m: WeeklyMetrics, summary: Summary, charts: dict[str, Path], path:
     story += [Spacer(1, 14), Paragraph(
         f"<b>Method.</b> Revenue counts completed orders only (refunds excluded), converted to {cur} at each "
         f"order date's ECB reference rate from the Frankfurter API (weekends use the last published rate). "
-        f"Average rates this week: {fx}. Week-over-week changes compare Monday-Sunday with the previous "
-        f"Monday-Sunday. Generated {generated_at:%Y-%m-%d %H:%M} by the automated weekly report pipeline.",
+        f"Average rates this {p.noun}: {fx}. {p.method_note} "
+        f"Generated {generated_at:%Y-%m-%d %H:%M} by the automated {p.cadence.lower()} report pipeline.",
         S["small"])]
 
     def footer(canvas, doc_):
         canvas.saveState()
         canvas.setFont("DejaVu", 7.5)
         canvas.setFillColor(INK_2)
-        canvas.drawString(doc_.leftMargin, 0.35 * inch, f"{m.store_name} · Weekly Business Report · {m.period.label}")
+        canvas.drawString(doc_.leftMargin, 0.35 * inch, f"{m.store_name} · {p.cadence} Business Report · {p.label}")
         canvas.drawRightString(doc_.leftMargin + doc_.width, 0.35 * inch, f"Page {doc_.page}")
         canvas.restoreState()
 

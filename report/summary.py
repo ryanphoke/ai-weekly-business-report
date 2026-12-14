@@ -19,11 +19,11 @@ from .metrics import WeeklyMetrics, fmt_change, fmt_money, fmt_value, metrics_to
 
 log = logging.getLogger(__name__)
 
-SYSTEM_PROMPT = """You write the executive summary at the top of a small online store's weekly \
-business report. Readers are the owner and managers; they read it on Monday morning in about \
+SYSTEM_PROMPT_TEMPLATE = """You write the executive summary at the top of a small online store's {cadence} \
+business report. Readers are the owner and managers; they read it {when} in about \
 twenty seconds.
 
-You receive a JSON fact sheet with every number computed for the week. It is the only source \
+You receive a JSON fact sheet with every number computed for the {noun}. It is the only source \
 of truth: do not estimate, extrapolate, or compute new numbers (no new sums, differences, \
 ratios or percentages), and do not speculate about causes the data doesn't show. When you cite \
 a number, copy it exactly as it appears in the fact sheet, including its currency symbol; \
@@ -36,10 +36,18 @@ like "Packs (+55.6%)".
 fact sheet actually show the movement.
 
 Format, plain text with no markdown headings or bold:
-Line 1: one headline sentence on revenue and its change vs. last week, naming the main driver.
+Line 1: one headline sentence on revenue and its change vs. last {noun}, naming the main driver.
 Then 3 bullet lines starting with "- ": what else moved (orders, average order value, customers), \
 the standout product or category, and one thing worth watching (a decline, refund rate, or a \
 weak market). Each bullet is one sentence."""
+
+
+def system_prompt(period) -> str:
+    when = "on the 1st of the month" if period.kind == "month" else "on Monday morning"
+    return SYSTEM_PROMPT_TEMPLATE.format(cadence=period.cadence.lower(), when=when, noun=period.noun)
+
+
+SYSTEM_PROMPT = SYSTEM_PROMPT_TEMPLATE.format(cadence="weekly", when="on Monday morning", noun="week")
 
 NUMBER_RE = re.compile(r"(?<![A-Za-z])[-+]?(?:C\$|[$€£])?\d[\d,]*(?:\.\d+)?%?")
 
@@ -120,8 +128,9 @@ def fallback_summary(m: WeeklyMetrics, note: str) -> Summary:
         driver = cats.sort_values("change").iloc[0]
     else:
         driver = cats.sort_values("change", ascending=False).iloc[0]
-    headline = (f"Revenue was {fmt_value(rev, cur)} this week, {direction} {fmt_change(rev).lstrip('+-')} "
-                f"vs. last week ({fmt_value(rev, cur, 'previous')}); the biggest mover was {driver['category']} "
+    n = m.period.noun
+    headline = (f"Revenue was {fmt_value(rev, cur)} this {n}, {direction} {fmt_change(rev).lstrip('+-')} "
+                f"vs. last {n} ({fmt_value(rev, cur, 'previous')}); the biggest mover was {driver['category']} "
                 f"({fmt_money(driver['change'], cur)}).")
     top = m.top_products.iloc[0]
     bullets = [
@@ -136,11 +145,11 @@ def fallback_summary(m: WeeklyMetrics, note: str) -> Summary:
 # ---------------------------------------------------------------------------
 # Claude
 # ---------------------------------------------------------------------------
-def _ask_claude(client, model: str, messages: list[dict]) -> str:
+def _ask_claude(client, model: str, messages: list[dict], system: str = SYSTEM_PROMPT) -> str:
     response = client.beta.messages.create(
         model=model,
         max_tokens=4000,
-        system=SYSTEM_PROMPT,
+        system=system,
         output_config={"effort": "medium"},
         # If a safety classifier ever declines, the API re-runs the request on a fallback model.
         betas=["server-side-fallback-2026-07-01"],
@@ -163,10 +172,11 @@ def generate_summary(m: WeeklyMetrics, model: str, enabled: bool = True, client=
     facts = metrics_to_facts(m)
     try:
         client = client or anthropic.Anthropic()
-        messages = [{"role": "user", "content": "Weekly fact sheet:\n" + json.dumps(facts, indent=2, ensure_ascii=False)
-                     + "\n\nWrite the summary."}]
+        system = system_prompt(m.period)
+        messages = [{"role": "user", "content": f"{m.period.cadence} fact sheet:\n"
+                     + json.dumps(facts, indent=2, ensure_ascii=False) + "\n\nWrite the summary."}]
         for attempt in (1, 2):
-            text = _ask_claude(client, model, messages)
+            text = _ask_claude(client, model, messages, system)
             bad = ungrounded_numbers(text, facts)
             if not bad:
                 headline, bullets = _parse(text)

@@ -6,3 +6,4 @@ anthropic>=2.18
 boto3>=1.35
 requests>=2.32
 python-dotenv>=1.0
+gspread>=6.1

@@ -1,7 +1,9 @@
-"""AWS Lambda entry point, invoked every Monday by EventBridge Scheduler.
+"""AWS Lambda entry point, invoked by EventBridge Scheduler (Mondays, and the 1st if monthly is on).
 
 Event (all optional):
-    {"week_ending": "2026-11-29"}   # re-run a specific week; default = last full Mon-Sun week
+    {"period": "month"}             # "week" (default) or "month": the last full one
+    {"week_ending": "2026-11-29"}   # re-run a specific week
+    {"month": "2026-11"}            # re-run a specific month
 """
 from __future__ import annotations
 
@@ -49,8 +51,12 @@ def handler(event, context):
     from report.main import run
 
     event = event or {}
-    period = (ReportPeriod.ending(date.fromisoformat(event["week_ending"])) if event.get("week_ending")
-              else ReportPeriod.last_full_week())
+    if event.get("week_ending"):
+        period = ReportPeriod.ending(date.fromisoformat(event["week_ending"]))
+    elif event.get("month"):
+        period = ReportPeriod.parse_month(event["month"])
+    else:
+        period = ReportPeriod.latest(event.get("period") or os.getenv("REPORT_PERIOD", "week"))
     run_id = getattr(context, "aws_request_id", None)
     result = run(Config(), period, run_id=run_id)
     log.info("Result: %s", result.as_dict())
