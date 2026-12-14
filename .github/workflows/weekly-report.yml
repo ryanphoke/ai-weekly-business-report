@@ -47,9 +47,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-      HEARTBEAT_URL: ${{ secrets.HEARTBEAT_URL }}
       REPORT_FROM_EMAIL: ${{ vars.REPORT_FROM_EMAIL }}
       REPORT_TO_EMAILS: ${{ vars.REPORT_TO_EMAILS }}
       ALERT_TO_EMAILS: ${{ vars.ALERT_TO_EMAILS }}
@@ -111,6 +108,10 @@ jobs:
       - name: Build and send report
         if: steps.plan.outputs.already_delivered != 'true'
         env:
+          # Secrets go to this step only, so the test step can never reach the real services.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          HEARTBEAT_URL: ${{ secrets.HEARTBEAT_URL }}
           EVENT: ${{ github.event_name }}
           PERIOD: ${{ steps.plan.outputs.period }}
           WEEK_ENDING: ${{ inputs.week_ending }}
