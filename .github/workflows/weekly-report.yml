@@ -2,7 +2,9 @@ name: Weekly business report
 
 on:
   schedule:
-    - cron: "0 12 * * 1"        # Mondays 12:00 UTC (7:00 New York / 8:00 during DST)
+    # Mondays 12:17 UTC (7:17 New York / 8:17 during DST). Off the hour on purpose: GitHub's
+    # scheduled runs are best-effort and top-of-the-hour slots are the likeliest to be delayed or dropped.
+    - cron: "17 12 * * 1"
   workflow_dispatch:
     inputs:
       week_ending:

@@ -153,9 +153,15 @@ Choose one scheduler. Both use the same code.
 ### Option A: GitHub Actions (simplest)
 
 [`.github/workflows/weekly-report.yml`](.github/workflows/weekly-report.yml) runs on a Monday cron
-(`0 12 * * 1`, which is 07:00 in New York in winter). It runs the tests, builds the report, emails it,
-and keeps the files as a build artifact for 30 days. You can also run it by hand from the **Actions**
-tab, with an optional week, a send toggle and a failure simulation.
+(`17 12 * * 1`, which is 07:17 in New York in winter). It runs the tests, builds the report, emails it,
+and keeps the PDF, Excel and charts as a build artifact for 30 days. You can also run it by hand from
+the **Actions** tab, with an optional week, a send toggle and a failure simulation.
+
+> **Reliability:** GitHub runs scheduled workflows on a best-effort basis. Runs can start late, and
+> under heavy load (especially on the hour) a run can be skipped; the cron sits at :17 past the hour for
+> that reason. Option A suits a demo or an internal team. When a client needs the email every Monday
+> without fail, use Option B: EventBridge Scheduler is a managed AWS service, and the CloudWatch
+> alarm reports any failed run.
 
 Repository settings:
 
@@ -167,6 +173,12 @@ Repository settings:
 | Variable | `REPORT_TO_EMAILS` | comma-separated recipients |
 | Variable | `ALERT_TO_EMAILS` | optional; defaults to the recipients |
 | Variable | `AWS_REGION` | e.g. `us-east-1` |
+
+When you write the role's trust policy, match the `sub` claim GitHub actually sends. Repos may get
+the ID-based form `repo:OWNER@OWNER_ID/REPO@REPO_ID:ref:refs/heads/main` rather than
+`repo:OWNER/REPO:ref:refs/heads/main`. If the workflow fails with *Not authorized to perform
+sts:AssumeRoleWithWebIdentity*, look up the failed `AssumeRoleWithWebIdentity` event in CloudTrail;
+its `userName` is the exact value to put in the trust policy.
 
 ### Option B: AWS Lambda + EventBridge Scheduler (SAM)
 
