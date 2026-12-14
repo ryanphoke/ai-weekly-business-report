@@ -1,7 +1,7 @@
 """Static PNG charts for the PDF, spreadsheet and email.
 
 Palette and styling follow one small system so the three charts read together:
-this week = blue, last week = light blue (same hue, receding), and week-over-week
+this period = blue, the previous one = light blue (same hue, receding), and the period-over-period
 change uses a blue (up) / red (down) diverging pair. Grid and axes are recessive;
 text stays in neutral inks, never the series color.
 """
@@ -58,20 +58,25 @@ def _money_axis(currency: str, compact: bool = True) -> FuncFormatter:
 
 
 def daily_revenue_chart(m: WeeklyMetrics, path: Path) -> Path:
-    d = m.daily
+    d, p = m.daily, m.period
     fig, ax = plt.subplots(figsize=(7.2, 2.3))
     x = range(len(d))
     w = 0.38
-    ax.bar([i - w / 2 for i in x], d["prev_revenue"], width=w, color=BLUE_LIGHT, label="Last week",
-           edgecolor="white", linewidth=1)
-    ax.bar([i + w / 2 for i in x], d["revenue"], width=w, color=BLUE, label="This week",
-           edgecolor="white", linewidth=1)
-    ax.set_xticks(list(x), [f"{wd}\n{dt:%b %d}" for wd, dt in zip(d["weekday"], d["date"])])
+    edge = 1 if len(d) <= 7 else 0.4
+    ax.bar([i - w / 2 for i in x], d["prev_revenue"], width=w, color=BLUE_LIGHT, label=p.last_col,
+           edgecolor="white", linewidth=edge)
+    ax.bar([i + w / 2 for i in x], d["revenue"], width=w, color=BLUE, label=p.this_col,
+           edgecolor="white", linewidth=edge)
+    if len(d) <= 7:
+        ax.set_xticks(list(x), [f"{wd}\n{dt:%b %d}" for wd, dt in zip(d["weekday"], d["date"])])
+    else:  # a month: day numbers, with the month under the 1st
+        ax.set_xticks(list(x), [f"{dt.day}" + (f"\n{dt:%b}" if dt.day == 1 else "") for dt in d["date"]],
+                      fontsize=7.5)
     ax.yaxis.set_major_formatter(_money_axis(m.currency))
     ax.grid(axis="y", color=GRID, linewidth=0.8)
     ax.set_axisbelow(True)
     ax.tick_params(axis="both", length=0)
-    ax.set_title("Daily revenue vs. same day last week", pad=22)
+    ax.set_title(f"Daily revenue vs. same day last {p.noun}", pad=22)
     ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, fontsize=9, handlelength=1, borderaxespad=0.2)
     fig.savefig(path)
     plt.close(fig)
@@ -115,7 +120,7 @@ def category_change_chart(m: WeeklyMetrics, path: Path) -> Path:
     ax.spines["left"].set_visible(False)
     ax.tick_params(axis="both", length=0)
     ax.tick_params(axis="y", labelcolor=INK)
-    ax.set_title("Revenue change by category vs. last week")
+    ax.set_title(f"Revenue change by category {m.period.vs_last}")
     fig.savefig(path)
     plt.close(fig)
     return path

@@ -1,26 +1,32 @@
-# Automated Weekly Business Report with AI Summary (Emailed Every Monday)
+# Automated Weekly (or Monthly) Business Report with AI Summary
 
 Most teams have someone who spends Monday morning pulling last week's numbers into a spreadsheet,
 pasting charts into a document and writing "Revenue was up 8%, mostly because of...". This project
 does that job automatically.
 
-Every Monday at 7:00 it:
+Every Monday at 7:00 (and, if you want it, on the 1st of every month) it:
 
-1. pulls last week's orders from the store's sales database, plus daily exchange rates from a public API,
-2. computes the key numbers (revenue, orders, average order value, top products, categories, markets) and the change vs. the week before,
+1. pulls last week's (or last month's) orders from the store's data (a SQL database, a CSV export or a
+   **Google Sheet**), plus daily exchange rates from a public API,
+2. computes the key numbers (revenue, orders, average order value, top products, categories, markets) and the change vs. the period before,
 3. draws the charts,
 4. asks Claude to write a short executive summary from those numbers only, then checks every figure it wrote,
-5. builds a **PDF** and an **Excel** report and **emails** them through Amazon SES.
+5. builds a **PDF** and an **Excel** report, **emails** them through Amazon SES and, optionally, posts the
+   summary to **Slack**,
+6. flags business thresholds you set (for example "revenue down 20%") in a **heads-up** box at the top.
 
 If a data source is down or its data looks incomplete, nobody gets a misleading report: the run sends an
-**alert email** that names the source that failed instead.
+**alert email** (and Slack message) that names the source that failed instead. If the job doesn't run at
+all, a missed-run backup and an optional cron-monitor check-in catch it.
 
 | The Monday email | When a data source fails |
 |---|---|
 | ![Report email](samples/email_report_screenshot.png) | ![Alert email, as received in Gmail via Amazon SES](samples/email_alert_gmail.png) |
 
 Sample output in this repo: [`samples/sample_report.pdf`](samples/sample_report.pdf) ·
-[`samples/sample_report.xlsx`](samples/sample_report.xlsx) · the raw emails as `.eml` files.
+[`samples/sample_report.xlsx`](samples/sample_report.xlsx) · a monthly report,
+[`samples/sample_monthly_report.pdf`](samples/sample_monthly_report.pdf) · the Slack message,
+[`samples/sample_slack_message.json`](samples/sample_slack_message.json) · the raw emails as `.eml` files.
 
 ---
 
@@ -28,8 +34,8 @@ Sample output in this repo: [`samples/sample_report.pdf`](samples/sample_report.
 
 ```mermaid
 flowchart LR
-    S[EventBridge Scheduler<br/>or GitHub Actions cron<br/>Mon 07:00] --> L[Python job]
-    DB[(Sales database<br/>SQLite)] --> L
+    S[EventBridge Scheduler<br/>or GitHub Actions cron<br/>Mon 07:00 / 1st of month] --> L[Python job]
+    DB[(Sales data<br/>SQLite, CSV or<br/>Google Sheet)] --> L
     FX[Frankfurter API<br/>ECB exchange rates] --> L
     L --> Q{Data checks pass?}
     Q -- no --> A[Alert email via SES]
@@ -38,7 +44,8 @@ flowchart LR
     G -- no, after 1 retry --> F[Automated summary]
     G -- yes --> R
     F --> R[PDF + Excel<br/>ReportLab, openpyxl]
-    C --> R --> E[Report email via SES]
+    C --> R --> E[Report email via SES<br/>+ Slack, heads-up flags]
+    L -.-> H[Heartbeat ping<br/>to a cron monitor]
 ```
 
 ### The scenario
@@ -55,13 +62,21 @@ customers, promo discounts and a few refunds.
 ### What's in the report
 
 - **Summary** written by Claude, at the top: one headline sentence and three bullets.
+- **Heads-up box** (only when a threshold is crossed): e.g. "Revenue fell 20.9% vs. last week ($62,506 vs
+  $79,037); the alert threshold is a 20% drop."
 - **KPI tiles**: revenue, orders, average order value, units, customers, new customers, refund rate and
-  best day, each with ▲/▼ week-over-week change and last week's value.
-- **Charts**: daily revenue vs. the same day last week, top 5 products, and revenue change by category.
-- **Tables**: top products, categories and markets, each with last week and % change.
+  best day, each with ▲/▼ change vs. the previous period and its value.
+- **Charts**: daily revenue vs. the same day last week (or day 1-31 vs. last month), top 5 products, and
+  revenue change by category.
+- **Tables**: top products, categories and markets, each with the previous period and % change.
 - **Method note**: how revenue is defined, and the exchange rates used.
 - **Excel**: the same tables as separate sheets, a live-formula KPI table, the charts, and every order line
-  of the week (local price, rate-converted USD total) so anyone can check a number.
+  of the period (local price, rate-converted USD total) so anyone can check a number.
+
+**Weekly or monthly.** `REPORT_PERIOD=month` (or `--period month`) reports on the last full calendar month
+against the month before. Every label follows: "Monthly Business Report · November 2026 · compared with
+October 2026", "vs last mo", `monthly_report_2026-11.pdf`, and the AI summary is told it is a monthly
+report. Both can run side by side.
 
 ### How the summary stays tied to the numbers
 
@@ -83,19 +98,24 @@ So the report always goes out, and its summary never contains a number that isn'
 | What goes wrong | What happens |
 |---|---|
 | Database file missing, query fails, schema changed | Alert email, no report |
-| No orders this week, or the comparison week is empty | Alert email ("nightly sync may not have run") |
-| Data is stale: the newest order is before the end of the week | Alert email |
-| A day in the week has zero orders (partial load) | Alert email listing the missing days |
+| CSV or Google Sheet: missing column, unreadable date or number, unknown status, sheet not shared | Alert email naming the column or the sheet rows to fix |
+| No orders in the period, or the comparison period is empty | Alert email ("nightly sync may not have run") |
+| Data is stale: the newest order is before the end of the period | Alert email |
+| A day in the period has zero orders (partial load) | Alert email listing the missing days |
 | Exchange-rate API down, timing out, HTTP error, missing currency | Alert email, no report (revenue would be wrong) |
 | Claude API unavailable or the summary fails the number check | Report still sent, with the automated summary, labelled |
 | The alert email itself can't be sent | The Lambda invocation fails; a CloudWatch alarm on Lambda errors fires |
+| A business threshold is crossed (revenue or orders drop, refund rate) | Report still sent, with a heads-up box, a `[Heads up]` subject and a Slack message |
+| Slack or the cron monitor is down | Logged; the email still goes out |
+| The scheduled run never starts (GitHub drops it) | A backup run later that day sends the report; it skips itself if the first run already delivered |
+| The job doesn't run at all | With `HEARTBEAT_URL` set, the cron monitor alerts when the check-in doesn't arrive |
 
 Try the alert path locally:
 
 ```bash
 python -m report.main --simulate-failure fx      # exchange-rate API unreachable
 python -m report.main --simulate-failure db      # database missing
-python -m report.main --simulate-failure stale   # a week the database doesn't cover yet
+python -m report.main --simulate-failure stale   # a period the data doesn't cover yet
 ```
 
 ---
@@ -113,8 +133,9 @@ python scripts/generate_sample_data.py      # creates data/store.db (data throug
 python -m report.main                       # last full Mon-Sun week; nothing is emailed
 ```
 
-Output lands in `output/week-ending-YYYY-MM-DD/`: the PDF, the Excel file, the chart PNGs, the exact
-email as `report_email.eml`, and `report_email_preview.html`, which you can open in a browser.
+Output lands in `output/week-ending-YYYY-MM-DD/` (or `output/month-YYYY-MM/`): the PDF, the Excel file,
+the chart PNGs, the exact email as `report_email.eml`, `report_email_preview.html`, which you can open in a
+browser, and `slack_message.json`, the Slack message that would be posted.
 
 **AI summary.** Copy `.env.example` to `.env` and set `ANTHROPIC_API_KEY` (from the
 [Claude Console](https://platform.claude.com/)). Without a key, everything still works and the
@@ -124,9 +145,26 @@ report uses the automated summary. The default model is `claude-opus-5-5`; chang
 
 ```bash
 python -m report.main --week-ending 2026-11-29   # a specific week (must be a Sunday)
+python -m report.main --period month             # last full calendar month
+python -m report.main --month 2026-11            # a specific month
 python -m report.main --no-ai                    # skip Claude
-python -m report.main --send                     # actually email through SES
+python -m report.main --send                     # actually email through SES (and post to Slack)
 ```
+
+**Other data sources.** The default is the SQLite database. For a store that lives in a spreadsheet:
+
+```bash
+SALES_SOURCE=csv SALES_CSV_PATH=exports/orders.csv python -m report.main
+SALES_SOURCE=sheets SALES_SHEET_ID=1AbC... GOOGLE_SERVICE_ACCOUNT_FILE=sa.json python -m report.main
+```
+
+One row per order line. Required columns: `order_id, ordered_at, currency, status, customer_id, sku,
+quantity, unit_price`. Optional: `country, product, category, customer_created_at` (without a signup date,
+a customer's first order in the data counts as their start). Headers like "Unit Price" are fine, as are
+prices like "$1,200.50" and dates in common formats. Status is one of completed, refunded, cancelled or
+pending. For Google Sheets, create a service account, share the sheet with its email as **Viewer**, and
+point `GOOGLE_SERVICE_ACCOUNT_FILE` at its JSON key; the report asks for read-only access. A bad cell
+stops the run with an alert that names the sheet rows to fix, rather than a report built on bad data.
 
 **Tests** (offline; no API keys or network needed):
 
@@ -135,8 +173,10 @@ pip install pytest
 pytest -q
 ```
 
-The tests cover the metric math and currency conversion, the number-grounding check, Claude's
-retry and fallback (using a fake client), a full successful run, and every alert path.
+73 tests cover the metric math and currency conversion, the number-grounding check, Claude's retry and
+fallback (using a fake client), weekly and monthly runs (month lengths, year rollover, leap years), the CSV
+and Google Sheets loaders (they must give exactly the same numbers as the database), threshold alerts, Slack,
+the heartbeat, the missed-run guard, and every alert path.
 
 **Regenerate the showcase files** in `samples/` (Chrome or Edge is needed for the screenshots):
 
@@ -153,15 +193,25 @@ Choose one scheduler. Both use the same code.
 ### Option A: GitHub Actions (simplest)
 
 [`.github/workflows/weekly-report.yml`](.github/workflows/weekly-report.yml) runs on a Monday cron
-(`17 12 * * 1`, which is 07:17 in New York in winter). It runs the tests, builds the report, emails it,
-and keeps the PDF, Excel and charts as a build artifact for 30 days. You can also run it by hand from
-the **Actions** tab, with an optional week, a send toggle and a failure simulation.
+(`17 12 * * 1`, which is 07:17 in New York in winter) and a monthly one on the 1st. It runs the tests, builds
+the report, emails it, and keeps the PDF, Excel and charts as a build artifact for 30 days. You can also run
+it by hand from the **Actions** tab, with a week or month, a send toggle and a failure simulation.
 
-> **Reliability:** GitHub runs scheduled workflows on a best-effort basis. Runs can start late, and
-> under heavy load (especially on the hour) a run can be skipped; the cron sits at :17 past the hour for
-> that reason. Option A suits a demo or an internal team. When a client needs the email every Monday
-> without fail, use Option B: EventBridge Scheduler is a managed AWS service, and the CloudWatch
-> alarm reports any failed run.
+**Missed-run backup.** GitHub runs scheduled workflows on a best-effort basis: runs can start late, and
+under load a slot can be dropped. (That happened to this repo's run on Monday, December 14, 2026.) So
+every report has a second, backup slot about three and a half hours later. Both slots start with
+[`scripts/delivery_guard.py`](scripts/delivery_guard.py), which asks the GitHub API whether a
+`delivered-<period>` artifact exists. The workflow uploads one after every successful send. The backup
+therefore sends only when the first slot didn't, and re-running a schedule never emails the same report
+twice. If the API can't be reached, the guard runs the report anyway: a rare duplicate beats a missed report.
+
+**Check-in.** Set the `HEARTBEAT_URL` secret to a cron-monitor check URL (healthchecks.io or any
+monitor that uses the same URL style). The job pings it on success and pings `<url>/fail` on failure. If no
+ping arrives within the window you set, the monitor alerts. That covers the one case the job can't report itself:
+it never ran.
+
+For a client who needs the email every Monday without fail, Option B is still the stronger choice:
+EventBridge Scheduler is a managed AWS service, and the CloudWatch alarm reports any failed run.
 
 Repository settings:
 
@@ -173,6 +223,8 @@ Repository settings:
 | Variable | `REPORT_TO_EMAILS` | comma-separated recipients |
 | Variable | `ALERT_TO_EMAILS` | optional; defaults to the recipients |
 | Variable | `AWS_REGION` | e.g. `us-east-1` |
+| Secret | `SLACK_WEBHOOK_URL` | optional Slack incoming webhook |
+| Secret | `HEARTBEAT_URL` | optional cron-monitor check-in URL |
 
 When you write the role's trust policy, match the `sub` claim GitHub actually sends. Repos may get
 the ID-based form `repo:OWNER@OWNER_ID/REPO@REPO_ID:ref:refs/heads/main` rather than
@@ -186,6 +238,8 @@ its `userName` is the exact value to put in the trust policy.
 
 - the function as a **container image** (pandas and matplotlib come close to Lambda's 250 MB limit for zip packages),
 - an **EventBridge Scheduler** cron, `cron(0 7 ? * MON *)` in `America/New_York`, so daylight saving time is handled,
+  plus a monthly one on the 1st when `MonthlyReport=true`,
+- optional `SlackWebhookUrl` and `HeartbeatUrl` parameters (both `NoEcho`),
 - IAM permissions for SES and for one SSM parameter,
 - a **CloudWatch alarm** on function errors.
 
@@ -201,11 +255,13 @@ sam deploy --guided      # asks for ReportFromEmail, ReportToEmails, ...
 aws lambda invoke --function-name <FunctionName> --payload '{}' out.json
 aws lambda invoke --function-name <FunctionName> \
     --cli-binary-format raw-in-base64-out --payload '{"week_ending":"2026-11-29"}' out.json
+aws lambda invoke --function-name <FunctionName> \
+    --cli-binary-format raw-in-base64-out --payload '{"month":"2026-11"}' out.json
 ```
 
 `DemoMode=true` (the default) regenerates the fake database inside the function on every run, so
-"last week" always has data. For a real store, set it to `false` and point `SALES_DB_PATH`, or the
-`load_sales()` query, at the real source.
+"last week" always has data. For a real store, set it to `false` and point `SALES_DB_PATH` (or
+`SALES_SOURCE`, or the `load_sales()` query) at the real source.
 
 ### Amazon SES setup
 
@@ -221,14 +277,15 @@ fallback, and the PDF and Excel files attached.
 
 ---
 
-## Re-running a week
+## Re-running a week or month
 
-After an alert, fix the source, then re-run the same week:
+After an alert, fix the source, then re-run the same period:
 
 ```bash
 python -m report.main --week-ending 2026-11-29 --send
-# GitHub Actions: "Run workflow" with week_ending set
-# Lambda: invoke with {"week_ending": "2026-11-29"}
+python -m report.main --month 2026-11 --send
+# GitHub Actions: "Run workflow" with week_ending or month set
+# Lambda: invoke with {"week_ending": "2026-11-29"} or {"month": "2026-11"}
 ```
 
 ---
@@ -242,32 +299,46 @@ All settings are environment variables. See [`.env.example`](.env.example).
 | `ANTHROPIC_API_KEY` | | Claude API key. Without it, the automated summary is used |
 | `ANTHROPIC_MODEL` | `claude-opus-5-5` | Model that writes the summary |
 | `AI_SUMMARY_ENABLED` | `true` | Turn the AI summary off |
+| `REPORT_PERIOD` | `week` | `week` (Mon-Sun) or `month` (calendar month) |
+| `SALES_SOURCE` | `sqlite` | `sqlite`, `csv` or `sheets` |
 | `SALES_DB_PATH` | `data/store.db` | Sales database |
+| `SALES_CSV_PATH` | `data/orders.csv` | CSV export, when `SALES_SOURCE=csv` |
+| `SALES_SHEET_ID` / `SALES_SHEET_TAB` | / `Orders` | Google Sheet and tab, when `SALES_SOURCE=sheets` |
+| `GOOGLE_SERVICE_ACCOUNT_FILE` | | Service-account JSON key for the sheet |
 | `REPORT_CURRENCY` | `USD` | Currency the report is in |
 | `FX_API_URL` | `https://api.frankfurter.dev/v1` | Exchange-rate API |
 | `EMAIL_ENABLED` | `false` | Send through SES. When false, the `.eml` and preview are only saved |
 | `REPORT_FROM_EMAIL` / `REPORT_TO_EMAILS` / `ALERT_TO_EMAILS` | | Addresses (comma-separated lists) |
 | `AWS_REGION` | `us-east-1` | SES region |
 | `MAKE_PDF` / `MAKE_EXCEL` | `true` | Which attachments to build |
-| `MIN_ORDERS_PER_WEEK` | `1` | Below this many orders, alert instead of reporting |
+| `MIN_ORDERS_PER_WEEK` | `1` | Below this many orders in the period, alert instead of reporting |
+| `ALERT_REVENUE_DROP_PCT` | `20` | Heads-up when revenue falls more than this % vs. the previous period (`off` to disable) |
+| `ALERT_ORDERS_DROP_PCT` | `25` | Same for orders |
+| `ALERT_REFUND_RATE_MAX` | `8` | Heads-up when the refund rate is above this % |
+| `SLACK_WEBHOOK_URL` | | Slack incoming webhook; posts when email is sent |
+| `HEARTBEAT_URL` | | Cron-monitor check-in: pinged on success, `<url>/fail` on failure |
 
 ## Project layout
 
 ```
 report/
   config.py          settings from environment variables
-  data_sources.py    sales DB loader, exchange-rate client, currency conversion, DataSourceError
+  data_sources.py    report periods (week / month), sales DB, CSV and Google Sheets loaders,
+                     exchange-rate client, currency conversion, DataSourceError
   metrics.py         KPIs, daily, products, categories, markets, and the fact sheet for the AI
   charts.py          matplotlib charts
   summary.py         Claude summary, number-grounding check, retry, template fallback
   pdf_report.py      ReportLab PDF
   excel_report.py    openpyxl workbook
   emailer.py         report and alert emails, SES delivery or dry run
+  thresholds.py      business-threshold rules ("revenue down 20%")
+  notify.py          Slack messages and the heartbeat ping
   main.py            pipeline, data-quality checks, CLI
 lambda_function.py   AWS Lambda handler
 scripts/
   generate_sample_data.py   fake store database
   build_samples.py          rebuilds samples/
+  delivery_guard.py         missed-run backup: was this period already delivered?
 infra/template.yaml  SAM: Lambda, EventBridge Scheduler, alarm
 .github/workflows/   GitHub Actions cron alternative
 tests/               pytest suite (offline)
@@ -276,8 +347,9 @@ samples/             example PDF, Excel, emails, screenshots
 
 ## Stack
 
-Python · pandas · matplotlib · ReportLab · openpyxl · Claude API (`anthropic` SDK) ·
-Frankfurter API (ECB rates) · Amazon SES · AWS Lambda + EventBridge Scheduler (SAM) · GitHub Actions
+Python · pandas · matplotlib · ReportLab · openpyxl · Claude API (`anthropic` SDK) · gspread (Google Sheets) ·
+Frankfurter API (ECB rates) · Amazon SES · Slack incoming webhooks · AWS Lambda + EventBridge Scheduler (SAM) ·
+GitHub Actions
 
 ## License
 

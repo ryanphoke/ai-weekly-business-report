@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: Automated weekly business report - Lambda + EventBridge Scheduler + SES
+Description: Automated weekly (and optional monthly) business report - Lambda + EventBridge Scheduler + SES
 
 Parameters:
   ReportFromEmail:
@@ -17,6 +17,21 @@ Parameters:
     Type: String
     Default: /weekly-report/anthropic-api-key
     Description: SSM Parameter Store SecureString that holds the Claude API key
+  SlackWebhookUrl:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Optional Slack incoming-webhook URL (blank = no Slack message)
+  HeartbeatUrl:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Optional check-in URL for a cron monitor (pinged on success, <url>/fail on failure)
+  MonthlyReport:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Also send a monthly report on the 1st of each month
   ScheduleTimezone:
     Type: String
     Default: America/New_York
@@ -25,6 +40,9 @@ Parameters:
     Default: "true"
     AllowedValues: ["true", "false"]
     Description: Regenerate the fake store database on each run so last week always has data
+
+Conditions:
+  MonthlyEnabled: !Equals [!Ref MonthlyReport, "true"]
 
 Resources:
   WeeklyReportFunction:
@@ -42,6 +60,8 @@ Resources:
           ALERT_TO_EMAILS: !Ref AlertToEmails
           ANTHROPIC_API_KEY_SSM_PARAM: !Ref AnthropicKeyParam
           REGENERATE_SAMPLE_DATA: !Ref DemoMode
+          SLACK_WEBHOOK_URL: !Ref SlackWebhookUrl
+          HEARTBEAT_URL: !Ref HeartbeatUrl
       Policies:
         - Statement:
             - Effect: Allow
@@ -58,10 +78,48 @@ Resources:
             ScheduleExpressionTimezone: !Ref ScheduleTimezone
             RetryPolicy:
               MaximumRetryAttempts: 0  # a failed run already sent an alert; don't send duplicates
+            Input: '{"period": "week"}'
     Metadata:
       Dockerfile: Dockerfile
       DockerContext: ..
       DockerTag: python3.13-v1
+
+  # Monthly report on the 1st (only when MonthlyReport=true). A separate schedule rather than a second
+  # event on the function, so it can be switched on and off without touching the weekly one.
+  MonthlySchedule:
+    Type: AWS::Scheduler::Schedule
+    Condition: MonthlyEnabled
+    Properties:
+      Description: Monthly business report, 1st of the month
+      ScheduleExpression: cron(10 7 1 * ? *)
+      ScheduleExpressionTimezone: !Ref ScheduleTimezone
+      FlexibleTimeWindow:
+        Mode: "OFF"
+      Target:
+        Arn: !GetAtt WeeklyReportFunction.Arn
+        RoleArn: !GetAtt MonthlyScheduleRole.Arn
+        Input: '{"period": "month"}'
+        RetryPolicy:
+          MaximumRetryAttempts: 0
+
+  MonthlyScheduleRole:
+    Type: AWS::IAM::Role
+    Condition: MonthlyEnabled
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: {Service: scheduler.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: invoke-report-function
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt WeeklyReportFunction.Arn
 
   # Last line of defense: if the function itself crashes (e.g. the alert email couldn't be sent),
   # CloudWatch notices even though no email went out.

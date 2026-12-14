@@ -1,14 +1,16 @@
 """Rebuild the showcase files in samples/: PDF, Excel, email screenshots (report + alert).
 
-    python scripts/build_samples.py
+    python scripts/build_samples.py                 # weekly report, alert and monthly report
+    python scripts/build_samples.py --only monthly  # just the monthly report
 
 Uses a fixed dataset (seed 42, data through 2026-12-07) and reports on the week ending
-2026-12-06. Set ANTHROPIC_API_KEY (or run `ant auth login`) first so the sample shows the
+2026-12-06 and the month of November 2026. Set ANTHROPIC_API_KEY (or run `ant auth login`) first so the sample shows the
 AI-written summary; without credentials the automated fallback summary is used.
 Screenshots need Chrome or Edge installed (run headless).
 """
 from __future__ import annotations
 
+import argparse
 import os
 import shutil
 import subprocess
@@ -60,7 +62,21 @@ def screenshot(html: Path, png: Path, width: int = 760, height: int = 2200) -> b
     return True
 
 
+def monthly_samples(cfg: Config, work: Path) -> None:
+    r = run(replace(cfg, output_dir=work / "monthly"), ReportPeriod.month(2026, 11))
+    if not r.ok:
+        sys.exit(f"monthly sample run failed: {r.error}")
+    out = Path(r.files["charts"])
+    shutil.copy(r.files["pdf"], SAMPLES / "sample_monthly_report.pdf")
+    shutil.copy(out / "slack_message.json", SAMPLES / "sample_slack_message.json")
+    screenshot(out / "report_email_preview.html", SAMPLES / "email_monthly_report_screenshot.png")
+    print(f"  monthly summary source: {r.summary_source}")
+
+
 def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--only", choices=["all", "weekly", "monthly"], default="all")
+    only = ap.parse_args().only
     work = Path(tempfile.mkdtemp(prefix="weekly-report-samples-"))
     db = work / "store.db"
     generate(db, end=date(2026, 12, 7), seed=42)
@@ -69,6 +85,12 @@ def main() -> None:
                   email_from="reports@northwind-outdoor.example")
     period = ReportPeriod.ending(WEEK_ENDING)
     SAMPLES.mkdir(exist_ok=True)
+
+    if only in ("all", "monthly"):
+        monthly_samples(cfg, work)
+    if only == "monthly":
+        shutil.rmtree(work, ignore_errors=True)
+        return
 
     ok = run(cfg, period)
     if not ok.ok:

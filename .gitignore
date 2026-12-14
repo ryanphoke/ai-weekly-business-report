@@ -6,3 +6,7 @@ __pycache__/
 output/
 data/*.db
 .aws-sam/
+data/*.csv
+# Google service-account keys
+*service-account*.json
+sa.json
