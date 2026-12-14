@@ -1,7 +1,8 @@
 """Rebuild the showcase files in samples/: PDF, Excel, email screenshots (report + alert).
 
-    python scripts/build_samples.py                 # weekly report, alert and monthly report
-    python scripts/build_samples.py --only monthly  # just the monthly report
+    python scripts/build_samples.py                  # weekly report, alert, heads-up and monthly report
+    python scripts/build_samples.py --only monthly   # just the monthly report
+    python scripts/build_samples.py --only heads-up  # just the threshold ("heads up") example
 
 Uses a fixed dataset (seed 42, data through 2026-12-07) and reports on the week ending
 2026-12-06 and the month of November 2026. Set ANTHROPIC_API_KEY (or run `ant auth login`) first so the sample shows the
@@ -73,9 +74,26 @@ def monthly_samples(cfg: Config, work: Path) -> None:
     print(f"  monthly summary source: {r.summary_source}")
 
 
+# The sample year has no week that crosses the default thresholds (revenue -20%, orders -25%), so the
+# heads-up example uses the year's biggest drop with thresholds a client might pick. The box prints
+# the threshold it used, so the sample stays honest.
+HEADS_UP_WEEK = date(2026, 9, 6)
+
+
+def heads_up_samples(cfg: Config, work: Path) -> None:
+    r = run(replace(cfg, output_dir=work / "heads-up", alert_revenue_drop_pct=15, alert_orders_drop_pct=10),
+            ReportPeriod.ending(HEADS_UP_WEEK))
+    if not r.ok or not r.flags:
+        sys.exit(f"heads-up sample did not flag anything: {r.error or r.flags}")
+    out = Path(r.files["charts"])
+    shutil.copy(out / "report_email.eml", SAMPLES / "sample_heads_up_email.eml")
+    screenshot(out / "report_email_preview.html", SAMPLES / "email_heads_up_screenshot.png")
+    print(f"  heads-up flags: {r.flags}")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--only", choices=["all", "weekly", "monthly"], default="all")
+    ap.add_argument("--only", choices=["all", "weekly", "monthly", "heads-up"], default="all")
     only = ap.parse_args().only
     work = Path(tempfile.mkdtemp(prefix="weekly-report-samples-"))
     db = work / "store.db"
@@ -88,7 +106,9 @@ def main() -> None:
 
     if only in ("all", "monthly"):
         monthly_samples(cfg, work)
-    if only == "monthly":
+    if only in ("all", "heads-up"):
+        heads_up_samples(cfg, work)
+    if only in ("monthly", "heads-up"):
         shutil.rmtree(work, ignore_errors=True)
         return
 

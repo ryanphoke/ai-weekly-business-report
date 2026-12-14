@@ -2,13 +2,13 @@ Subject: [ALERT] Weekly report NOT sent: exchange-rate API failed (Nov 30 -
  Dec 06, 2026)
 From: reports@northwind-outdoor.example
 To: ops@northwind-outdoor.example
-Date: Wed, 09 Dec 2026 17:18:44 -0500
+Date: Mon, 14 Dec 2026 17:18:55 -0500
 X-Priority: 1
 MIME-Version: 1.0
 Content-Type: multipart/alternative;
- boundary="===============5854931212342312633=="
+ boundary="===============1713582279986087202=="
 
---===============5854931212342312633==
+--===============1713582279986087202==
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: quoted-printable
 
@@ -18,15 +18,15 @@ was not generated.
 Failed data source: exchange-rate API
 Reason: could not connect
 Detail: http://127.0.0.1:9/unreachable/2026-11-18..2026-12-06
-Run ID: 20261209-171842-bae557
-Time: 2026-12-09 17:18:44
+Run ID: 20261214-171853-5c2567
+Time: 2026-12-14 17:18:55
 
 No report was sent, so nobody receives numbers built on missing or partial da=
 ta.
 Fix the source and re-run the job (see the README's 'Re-running a week' secti=
 on).
 
---===============5854931212342312633==
+--===============1713582279986087202==
 Content-Type: text/html; charset="utf-8"
 Content-Transfer-Encoding: quoted-printable
 MIME-Version: 1.0
@@ -53,14 +53,14 @@ ot connect</td></tr>
 =3D"font-family:Consolas,monospace;font-size:12px;word-break:break-all">http:=
 //127.0.0.1:9/unreachable/2026-11-18..2026-12-06</td></tr>
     <tr><td style=3D"color:#666666;padding-right:14px">Run ID</td><td style=
-=3D"font-family:Consolas,monospace;font-size:12px">20261209-171842-bae557</td=
+=3D"font-family:Consolas,monospace;font-size:12px">20261214-171853-5c2567</td=
 ></tr>
-    <tr><td style=3D"color:#666666;padding-right:14px">Time</td><td>2026-12-0=
-9 17:18:44</td></tr>
+    <tr><td style=3D"color:#666666;padding-right:14px">Time</td><td>2026-12-1=
+4 17:18:55</td></tr>
   </table>
   <p style=3D"font-size:14px;color:#191919;line-height:1.5;margin:16px 0 0">N=
 o report was sent, so nobody receives numbers built on
   missing or partial data. Fix the source and re-run the job.</p>
 </td></tr></table></body></html>
 
---===============5854931212342312633==--
+--===============1713582279986087202==--

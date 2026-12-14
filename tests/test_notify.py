@@ -233,3 +233,9 @@ def test_workflow_schedules_map_to_the_right_period():
         assert cron.endswith(" 1 * *") == (kind == "monthly"), cron
         assert not cron.startswith("0 "), "avoid top-of-the-hour slots"
     assert "already_delivered != 'true'" in wf and "delivered-${{" not in wf
+
+
+def test_tests_never_reach_live_services(monkeypatch):
+    """Regression: the workflow's HEARTBEAT_URL leaked into the test step and pinged the real monitor."""
+    c = Config()
+    assert (c.heartbeat_url, c.slack_webhook_url, c.email_enabled) == ("", "", False)

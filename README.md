@@ -1,5 +1,7 @@
 # Automated Weekly (or Monthly) Business Report with AI Summary
 
+[![Tests](https://github.com/ryanphoke/ai-weekly-business-report/actions/workflows/tests.yml/badge.svg)](https://github.com/ryanphoke/ai-weekly-business-report/actions/workflows/tests.yml)
+
 Most teams have someone who spends Monday morning pulling last week's numbers into a spreadsheet,
 pasting charts into a document and writing "Revenue was up 8%, mostly because of...". This project
 does that job automatically.
@@ -19,14 +21,19 @@ If a data source is down or its data looks incomplete, nobody gets a misleading 
 **alert email** (and Slack message) that names the source that failed instead. If the job doesn't run at
 all, a missed-run backup and an optional cron-monitor check-in catch it.
 
-| The Monday email | When a data source fails |
-|---|---|
-| ![Report email](samples/email_report_screenshot.png) | ![Alert email, as received in Gmail via Amazon SES](samples/email_alert_gmail.png) |
+| The Monday email | When a threshold is crossed | When a data source fails |
+|---|---|---|
+| ![Report email](samples/email_report_screenshot.png) | ![Report email with a heads-up box: revenue fell 15.5%, orders fell 12.4%](samples/email_heads_up_screenshot.png) | ![Alert email, as received in Gmail via Amazon SES](samples/email_alert_gmail.png) |
 
 Sample output in this repo: [`samples/sample_report.pdf`](samples/sample_report.pdf) ·
 [`samples/sample_report.xlsx`](samples/sample_report.xlsx) · a monthly report,
 [`samples/sample_monthly_report.pdf`](samples/sample_monthly_report.pdf) · the Slack message,
 [`samples/sample_slack_message.json`](samples/sample_slack_message.json) · the raw emails as `.eml` files.
+The heads-up example uses thresholds of 15% (revenue) and 10% (orders); the defaults are 20% and 25%.
+
+The same run, posted to Slack (from a real run of the GitHub Actions workflow):
+
+![Slack message with the summary and KPIs](samples/slack_message_screenshot.png)
 
 ---
 
@@ -173,7 +180,7 @@ pip install pytest
 pytest -q
 ```
 
-73 tests cover the metric math and currency conversion, the number-grounding check, Claude's retry and
+74 tests cover the metric math and currency conversion, the number-grounding check, Claude's retry and
 fallback (using a fake client), weekly and monthly runs (month lengths, year rollover, leap years), the CSV
 and Google Sheets loaders (they must give exactly the same numbers as the database), threshold alerts, Slack,
 the heartbeat, the missed-run guard, and every alert path.

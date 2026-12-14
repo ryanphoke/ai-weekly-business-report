@@ -1,5 +1,5 @@
 {
-  "text": "Northwind Outdoor Co. · Monthly report · November 2026: Revenue was $339,743 this month, up 2.4% vs. last month ($331,855); the biggest mover was Apparel ($21,457).",
+  "text": "Northwind Outdoor Co. · Monthly report · November 2026: Revenue rose 2.4% to $339,743 in November, driven by Apparel, which grew $21,457 (22.6%).",
   "blocks": [
     {
       "type": "header",
@@ -12,7 +12,7 @@
       "type": "section",
       "text": {
         "type": "mrkdwn",
-        "text": "*Revenue was $339,743 this month, up 2.4% vs. last month ($331,855); the biggest mover was Apparel ($21,457).*\n• Orders: 1,821 (+14.7%); average order value $186.57 (-10.7%); new customers 1,001.\n• Top product: Featherlight Down Jacket with $41,263 from 167 units.\n• Refund rate was 3.3% (-0.5 pts)."
+        "text": "*Revenue rose 2.4% to $339,743 in November, driven by Apparel, which grew $21,457 (22.6%).*\n• Orders rose 14.7% to 1,821 and customers grew 12.8% to 1,731, but average order value fell 10.7% to $186.57.\n• The Featherlight Down Jacket was the top product at $41,263 in revenue, up 39.2%.\n• Watch Packs, which fell $8,636 (16.5%), and Camping, which dropped $8,162 (10.2%), along with GB and DE revenue, which fell 23.8% and 20.6%."
       }
     },
     {

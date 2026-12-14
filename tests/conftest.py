@@ -14,6 +14,19 @@ from report.data_sources import ReportPeriod  # noqa: E402
 
 PERIOD = ReportPeriod.ending(date(2026, 11, 15))
 
+# Settings that reach the outside world. The workflow sets them for the whole job (and a local .env
+# may too), so without this a test run would ping the real cron monitor, post to the real Slack
+# channel or call the Claude API. Tests that need one pass it explicitly to Config.
+LIVE_SETTINGS = ["HEARTBEAT_URL", "SLACK_WEBHOOK_URL", "ANTHROPIC_API_KEY", "EMAIL_ENABLED",
+                 "REPORT_FROM_EMAIL", "REPORT_TO_EMAILS", "ALERT_TO_EMAILS", "SALES_SHEET_ID",
+                 "GOOGLE_SERVICE_ACCOUNT_FILE", "SALES_SOURCE", "REPORT_PERIOD"]
+
+
+@pytest.fixture(autouse=True)
+def no_live_settings(monkeypatch):
+    for name in LIVE_SETTINGS:
+        monkeypatch.delenv(name, raising=False)
+
 
 @pytest.fixture(scope="session")
 def sample_db(tmp_path_factory) -> Path:
